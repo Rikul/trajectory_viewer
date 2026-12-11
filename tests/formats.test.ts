@@ -1,10 +1,11 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { epochToIso, normalize } from "../src/client/formats.ts";
+import { parseTrajectoryText } from "../src/client/parse.ts";
 import type { Step, Trajectory } from "../src/client/types.ts";
 
-const load = (name: string): unknown => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8"));
+const load = (name: string): unknown => parseTrajectoryText(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8"), name);
 
 function convert(name: string): Trajectory {
   const traj = normalize(load(name));
@@ -114,7 +115,7 @@ describe("Anthropic Messages", () => {
   it("is labelled as Anthropic and keeps the top-level system prompt", () => {
     assert.equal(t.schema_version, "anthropic-messages");
     assert.equal(t.agent?.model_name, "claude-sonnet-4-5");
-    assert.deepEqual(steps(t)[0], { source: "system", message: "You are a coding agent.", step_id: 1 });
+    assert.deepEqual(steps(t)[0], { source: "system", message: "You are a coding agent.", step_id: 1, flags: {} });
   });
 
   it("splits content blocks into message, reasoning and tool calls", () => {
@@ -273,5 +274,175 @@ describe("epochToIso", () => {
     raw.messages[2].extra!.timestamp = 1e30;
     const t = normalize(raw);
     assert.equal(agents(t!)[0].timestamp, undefined);
+  });
+});
+
+describe("every converter", () => {
+  it("sets flags on each step, so the viewer's ATIF text heuristics stay off for it", () => {
+    for (const file of readdirSync(new URL("./fixtures/", import.meta.url))) {
+      if (file === "atif.json") continue;
+      assert.ok(steps(convert(file)).every((s) => s.flags), file);
+    }
+  });
+});
+
+describe("parseTrajectoryText", () => {
+  it("reads JSON, and JSON Lines as an array of records", () => {
+    assert.deepEqual(parseTrajectoryText('{"a":1}'), { a: 1 });
+    assert.deepEqual(parseTrajectoryText('{"a":1}\n\n{"b":2}\n'), [{ a: 1 }, { b: 2 }]);
+    assert.deepEqual(parseTrajectoryText('{"a":1}', "x.jsonl"), [{ a: 1 }], "a .jsonl name always means records");
+    assert.deepEqual(parseTrajectoryText('{"a":1}\r\n{"b":2}', "x.json"), [{ a: 1 }, { b: 2 }]);
+  });
+
+  it("drops a truncated last line (a log still being written) but rejects other bad lines", () => {
+    assert.deepEqual(parseTrajectoryText('{"a":1}\n{"b":', "x.jsonl"), [{ a: 1 }]);
+    assert.throws(() => parseTrajectoryText('{"a":1}\n{oops\n{"b":2}', "x.jsonl"), /line 2 is not valid JSON/);
+    assert.throws(() => parseTrajectoryText("{oops", "x.jsonl"), /line 1/);
+    assert.throws(() => parseTrajectoryText("\n\n", "x.jsonl"), /no JSON records/);
+    assert.throws(() => parseTrajectoryText("{nope"), SyntaxError);
+  });
+});
+
+describe("JSON arrays / JSON Lines", () => {
+  it("reads a bare list of chat messages", () => {
+    const t = convert("messages.jsonl");
+    assert.deepEqual(steps(t).map((s) => s.source), ["system", "user", "agent"]);
+    assert.deepEqual(flagged(t), { complete: [3] });
+  });
+
+  it("reads a one-line JSONL file holding a whole trajectory", () => {
+    assert.equal(normalize([{ steps: [{ source: "user", message: "x" }] }])?.steps?.length, 1);
+  });
+
+  it("rejects record lists it doesn't recognise", () => {
+    for (const v of [[1, 2], [{ foo: 1 }, { bar: 2 }], [null]]) assert.equal(normalize(v), null);
+  });
+});
+
+describe("Claude Code session (.jsonl)", () => {
+  const t = convert("claude-code.jsonl");
+
+  it("reads session info and the title", () => {
+    assert.equal(t.schema_version, "claude-code session");
+    assert.equal(t.session_id, "11111111-2222-3333-4444-555555555555");
+    assert.equal(t.task_name, "Add --version flag", "the ai-title wins over an older summary");
+    assert.deepEqual(t.agent, { name: "claude-code", version: "2.1.0", model_name: "claude-sonnet-4-5" });
+    assert.deepEqual(t.meta, [
+      ["CWD", "/work/demo"],
+      ["Branch", "main"],
+      ["Not shown", "1 from rewound branches, 1 from subagents (lines)"],
+    ]);
+  });
+
+  it("follows the thread through compaction, dropping rewound branches, sidechains and attachments", () => {
+    assert.deepEqual(
+      steps(t).map((s) => s.source),
+      ["user", "agent", "agent", "user", "meta", "notice", "summary", "user", "agent", "user", "agent"],
+    );
+    assert.ok(!steps(t).some((s) => /Abandoned|subagent/.test(String(s.message))));
+  });
+
+  it("merges a streamed reply into one step, with parallel tool results attached", () => {
+    const [first] = agents(t);
+    assert.equal(first.message, "Let me look at the code.");
+    assert.equal(first.reasoning_content, "Look at the CLI first.");
+    assert.deepEqual(first.tool_calls?.map((c) => c.function_name), ["Read", "Bash"]);
+    assert.deepEqual(first.observation?.results?.map((r) => r.source_call_id), ["toolu_a", "toolu_b"]);
+    assert.deepEqual(first.metrics, { prompt_tokens: 153, completion_tokens: 60, cached_tokens: 100, cost_usd: undefined });
+    assert.equal(first.timestamp, "2026-01-02T10:00:02.000Z");
+  });
+
+  it("timestamps every step", () => {
+    assert.ok(steps(t).every((s) => s.timestamp), JSON.stringify(steps(t).map((s) => s.timestamp)));
+  });
+
+  it("flags tool errors, interrupts, API errors and the final answer", () => {
+    assert.deepEqual(flagged(t), { error: [2, 3, 9], warning: [4], complete: [11] });
+  });
+});
+
+describe("Claude Code stream-json", () => {
+  const t = convert("claude-stream.jsonl");
+
+  it("skips subagent lines and reads the result line", () => {
+    assert.equal(t.schema_version, "claude-code stream-json");
+    assert.equal(agents(t).length, 2);
+    assert.match(JSON.stringify(agents(t)[0].observation), /test_cli\.py/);
+    assert.equal(t.final_metrics?.total_cost_usd, 0.0123);
+    assert.equal(t.session_id, "sess-stream");
+    assert.deepEqual(flagged(t), { complete: [2] });
+    assert.ok(t.meta?.some(([k, v]) => k === "Duration" && v === "4.2s"));
+  });
+});
+
+describe("Codex CLI rollout", () => {
+  const t = convert("codex-rollout.jsonl");
+
+  it("reads session meta and model", () => {
+    assert.equal(t.schema_version, "codex rollout");
+    assert.equal(t.session_id, "0199-codex");
+    assert.deepEqual(t.agent, { name: "codex", version: "0.50.0", model_name: "gpt-5-codex" });
+  });
+
+  it("separates injected context from the real prompt", () => {
+    assert.deepEqual(steps(t).map((s) => s.source), ["system", "meta", "user", "agent", "agent", "agent"]);
+  });
+
+  it("groups reasoning and tool calls into steps and pairs outputs by call_id", () => {
+    const [run, patch] = agents(t);
+    assert.equal(run.reasoning_content, "**Running tests**");
+    assert.deepEqual(run.tool_calls?.[0], {
+      tool_call_id: "call_1",
+      function_name: "shell",
+      arguments: { command: ["bash", "-lc", "pytest -q"], workdir: "/work/demo" },
+    });
+    assert.match(obsText(run), /1 failed/);
+    assert.match(String(patch.tool_calls?.[0].arguments), /\*\*\* Begin Patch/);
+    assert.equal(obsText(patch), "Success. Updated cli.py\n", "legacy JSON output is unwrapped");
+  });
+
+  it("uses token_count events for per-call and total usage", () => {
+    assert.deepEqual(agents(t).map((s) => s.metrics?.prompt_tokens), [1000, 1200, 1300]);
+    assert.equal(t.final_metrics?.total_prompt_tokens, 3500);
+    assert.equal(t.final_metrics?.total_cached_tokens, 3000);
+    assert.equal(t.final_metrics?.total_completion_tokens, 140);
+  });
+
+  it("flags a non-zero exit code and the final answer", () => {
+    assert.deepEqual(flagged(t), { error: [4], complete: [6] });
+  });
+});
+
+describe("Codex legacy rollout / Responses API items", () => {
+  it("reads unwrapped items after the header", () => {
+    const t = convert("codex-legacy.jsonl");
+    assert.equal(t.session_id, "legacy-1");
+    assert.deepEqual(steps(t).map((s) => s.source), ["user", "agent", "agent"]);
+    assert.deepEqual(agents(t)[0].tool_calls?.[0].arguments, { command: "ls -la" });
+    assert.equal(obsText(agents(t)[0]), "a.txt\nb.txt\n");
+    assert.deepEqual(flagged(t), { complete: [3] });
+  });
+});
+
+describe("Gemini CLI chat", () => {
+  const t = convert("gemini-cli.json");
+
+  it("maps messages, thoughts and tool calls", () => {
+    assert.equal(t.schema_version, "gemini-cli chat");
+    assert.equal(t.agent?.model_name, "gemini-2.5-pro");
+    assert.deepEqual(steps(t).map((s) => s.source), ["user", "agent", "notice", "agent"]);
+    const [first] = agents(t);
+    assert.match(String(first.reasoning_content), /Reading the file/);
+    assert.deepEqual(first.tool_calls?.map((c) => c.function_name), ["read_file", "run_shell_command"]);
+    assert.deepEqual(first.observation?.results?.map((r) => r.content), ["print('hi')\n", "No such file"]);
+  });
+
+  it("counts thought tokens as completion tokens", () => {
+    assert.deepEqual(agents(t)[0].metrics, { prompt_tokens: 5000, cached_tokens: 4000, completion_tokens: 140 });
+    assert.equal(t.final_metrics?.total_prompt_tokens, 10200);
+  });
+
+  it("flags failed tool calls and the final answer", () => {
+    assert.deepEqual(flagged(t), { error: [2], complete: [4] });
   });
 });

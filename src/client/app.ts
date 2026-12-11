@@ -1,4 +1,5 @@
 import { normalize } from "./formats.ts";
+import { parseTrajectoryText } from "./parse.ts";
 import { openReplay } from "./replay.ts";
 import { callText, observationText, toText } from "./text.ts";
 import type { Step, ToolCall, Trajectory } from "./types.ts";
@@ -72,7 +73,8 @@ function analyze(traj: Trajectory): ViewStep[] {
     const f = step.flags;
     const isError = f ? !!f.error : step.error != null || (isAgent && ERROR_RE.test(obs));
     const isWarning = !isError && (f ? !!f.warning : isAgent && WARNING_RE.test(obs));
-    const isComplete = f ? !!f.complete : (step.tool_calls ?? []).some(isCompleteCall);
+    // Converted formats set `flags` (possibly empty), which turns off the text heuristics above but not this one.
+    const isComplete = !!f?.complete || (step.tool_calls ?? []).some(isCompleteCall);
     const labels = {
       error: f?.error ?? (step.error != null ? "error" : "parse error"),
       warning: f?.warning ?? "warning",
@@ -103,7 +105,7 @@ function modelOf(traj: Trajectory): string {
 function taskOf(traj: Trajectory, fileName: string): string {
   const x = { ...traj.agent?.extra, ...traj.extra } as Record<string, unknown>;
   const t = traj.task_name ?? x.task_name ?? x.task_id ?? x.task;
-  return typeof t === "string" && t ? t : fileName.replace(/\.json$/i, "");
+  return typeof t === "string" && t ? t : fileName.replace(/\.(json|jsonl|ndjson|traj)$/i, "");
 }
 
 /** Sum of a per-step token count, or undefined when no step reports it. */
@@ -269,9 +271,9 @@ async function loadFromHash(seq: number): Promise<void> {
   if (!res.ok) return showError(`Could not load ${name}.`);
   let raw: unknown;
   try {
-    raw = await res.json();
-  } catch {
-    if (seq === loadSeq) showError(`${name} is not valid JSON.`);
+    raw = parseTrajectoryText(await res.text(), name);
+  } catch (e) {
+    if (seq === loadSeq) showError(`${name} is not valid JSON or JSON Lines${e instanceof SyntaxError && /^line \d+/.test(e.message) ? ` (${e.message})` : ""}.`);
     return;
   }
   if (seq !== loadSeq) return;
@@ -282,7 +284,7 @@ async function loadFromHash(seq: number): Promise<void> {
     console.error(e);
     return showError(`${name} could not be read: ${e instanceof Error ? e.message : String(e)}`);
   }
-  if (!traj) return showError(`${name} isn't a recognised trajectory (expected ATIF "steps" or a chat log with "messages").`);
+  if (!traj) return showError(`${name} isn't a recognised trajectory format (see the README for the supported ones).`);
   state.traj = traj;
   state.loaded = name;
   state.steps = analyze(traj);

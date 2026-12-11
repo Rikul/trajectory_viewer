@@ -1,0 +1,8 @@
+{"id": "legacy-1", "timestamp": "2025-06-01T12:00:00.000Z", "instructions": null}
+{"record_type": "state"}
+{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "list files"}]}
+{"type": "reasoning", "id": "rs_1", "summary": [{"type": "summary_text", "text": "Use ls"}]}
+{"type": "local_shell_call", "id": "lsh_1", "call_id": "call_9", "status": "completed", "action": {"type": "exec", "command": ["ls", "-la"]}}
+{"type": "function_call_output", "call_id": "call_9", "output": "{\"output\": \"a.txt\\nb.txt\\n\", \"metadata\": {\"exit_code\": 0, \"duration_seconds\": 0.1}}"}
+{"record_type": "state"}
+{"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Two files: a.txt and b.txt."}]}

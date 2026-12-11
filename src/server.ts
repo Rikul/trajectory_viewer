@@ -3,6 +3,7 @@ import { promises as fs, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseTrajectoryText } from "./client/parse.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PUBLIC_DIR = path.join(ROOT, "public");
@@ -32,11 +33,14 @@ function sendJson(res: ServerResponse, status: number, data: unknown): void {
   send(res, status, JSON.stringify(data));
 }
 
-/** Turn a user-supplied name into a safe `*.json` / `*.traj` file name inside TRAJ_DIR, or null. */
+/** Trajectory file extensions the server stores and lists. */
+const TRAJ_EXT_RE = /\.(json|jsonl|ndjson|traj)$/i;
+
+/** Turn a user-supplied name into a safe `*.json` / `*.jsonl` / `*.traj` file name inside TRAJ_DIR, or null. */
 function safeName(raw: string): string | null {
   let name = path.basename(raw.trim()).replace(/[^\w.\-]+/g, "_").replace(/^\.+/, "");
   if (!name) return null;
-  if (!/\.(json|traj)$/i.test(name)) name += ".json";
+  if (!TRAJ_EXT_RE.test(name)) name += ".json";
   return name.length > 200 ? null : name;
 }
 
@@ -64,7 +68,7 @@ type Listing = { name: string; size: number; mtime: number; temp: boolean };
 
 async function listDir(dir: string, temp: boolean): Promise<Listing[]> {
   const entries = await fs.readdir(dir, { withFileTypes: true });
-  const files = entries.filter((e) => e.isFile() && /\.(json|traj)$/i.test(e.name));
+  const files = entries.filter((e) => e.isFile() && TRAJ_EXT_RE.test(e.name));
   return Promise.all(
     files.map(async (e) => {
       const st = await fs.stat(path.join(dir, e.name));
@@ -118,9 +122,10 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
         throw e;
       }
       try {
-        JSON.parse(body.toString("utf8"));
-      } catch {
-        return sendJson(res, 400, { error: "file is not valid JSON" });
+        parseTrajectoryText(body.toString("utf8"), name);
+      } catch (e) {
+        const why = e instanceof SyntaxError && /^(line \d+|no JSON)/.test(e.message) ? ` (${e.message})` : "";
+        return sendJson(res, 400, { error: `file is not valid JSON or JSON Lines${why}` });
       }
       const saved = await writeUnique(dir, name, body);
       return sendJson(res, 201, dir === TMP_DIR ? { name: saved, temp: true } : { name: saved });
