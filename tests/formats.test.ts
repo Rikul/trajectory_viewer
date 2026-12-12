@@ -310,6 +310,11 @@ describe("JSON arrays / JSON Lines", () => {
     assert.deepEqual(flagged(t), { complete: [3] });
   });
 
+  it("reads a list with a single chat message", () => {
+    const t = normalize([{ role: "user", content: "Hello" }]);
+    assert.deepEqual(t?.steps?.map((s) => [s.source, s.message]), [["user", "Hello"]]);
+  });
+
   it("reads a one-line JSONL file holding a whole trajectory", () => {
     assert.equal(normalize([{ steps: [{ source: "user", message: "x" }] }])?.steps?.length, 1);
   });
@@ -410,6 +415,22 @@ describe("Codex CLI rollout", () => {
 
   it("flags a non-zero exit code and the final answer", () => {
     assert.deepEqual(flagged(t), { error: [4], complete: [6] });
+  });
+});
+
+describe("Codex tool output headers", () => {
+  const run = (output: string) => {
+    const t = normalize([
+      { type: "function_call", name: "shell", arguments: "{}", call_id: "c" },
+      { type: "function_call_output", call_id: "c", output },
+    ]);
+    return t?.steps?.[0].flags?.error;
+  };
+
+  it("finds the exit code on any header line, not only the first", () => {
+    assert.equal(run("Wall time: 0.1 seconds\nExit code: 1\nOutput:\n1 failed"), "tool error");
+    assert.equal(run("Exit code: 2\nOutput:\n"), "tool error");
+    assert.equal(run("Wall time: 0.1 seconds\nExit code: 0\nOutput:\nok"), undefined);
   });
 });
 

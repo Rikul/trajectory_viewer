@@ -31,7 +31,10 @@ function fromRecords(records: unknown[]): Trajectory | null {
   if (!objs.length) return null;
   if (objs.some(isCodexRecord)) return fromCodex(objs);
   if (objs.some((r) => (r.type === "user" || r.type === "assistant") && isObj(r.message))) return fromClaudeCode(objs);
-  if (records.length === 1) return normalize(objs[0]); // a one-line JSONL holding a whole trajectory
+  if (records.length === 1) {
+    const whole = normalize(objs[0]); // a one-line JSONL holding a whole trajectory
+    if (whole) return whole;
+  }
   if (objs.some((r) => typeof r.role === "string")) return fromChatLog({ messages: objs }); // bare message list
   return null;
 }
@@ -566,7 +569,8 @@ function isCodexRecord(r: Obj): boolean {
   return r.type === "message" && Array.isArray(r.content) && r.content.some((c: unknown) => isObj(c) && /^(input|output)_text$/.test(c.type));
 }
 
-/** A tool output: legacy JSON string {output, metadata: {exit_code}}, "Exit code: N\n…" text, or {content, success}. */
+/** A tool output: legacy JSON string {output, metadata: {exit_code}}, text with an "Exit code: N" header line
+ * (possibly after other headers such as "Wall time"), or {content, success}. */
 function codexOutput(out: unknown): { content: unknown; failed: boolean } {
   let v = out;
   if (typeof v === "string" && v.trimStart().startsWith("{")) {
@@ -579,7 +583,7 @@ function codexOutput(out: unknown): { content: unknown; failed: boolean } {
     return { content, failed: v.success === false || (code != null && code !== 0) || TOOL_ERROR_RE.test(textOf(content)) };
   }
   const text = textOf(v);
-  const code = /^Exit code: (-?\d+)/.exec(text);
+  const code = /^Exit code: (-?\d+)\s*$/m.exec(text);
   return { content: v, failed: (code != null && code[1] !== "0") || TOOL_ERROR_RE.test(text) };
 }
 
