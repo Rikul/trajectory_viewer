@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { normalize } from "../src/client/formats.ts";
+import { parseTrajectoryText } from "../src/client/parse.ts";
 import {
   buildTimeline,
   durationFor,
@@ -144,7 +145,7 @@ describe("every fixture", () => {
   const dir = new URL("./fixtures/", import.meta.url);
   for (const file of readdirSync(dir)) {
     it(`builds a non-empty timeline for ${file}`, () => {
-      const traj = normalize(JSON.parse(readFileSync(new URL(file, dir), "utf8")))!;
+      const traj = normalize(parseTrajectoryText(readFileSync(new URL(file, dir), "utf8"), file))!;
       const tl = buildTimeline((traj.steps ?? []).map((step) => ({ step })));
       assert.ok(tl.segments.length > 0 && tl.total > 0);
       assert.ok(tl.segments.every((s) => s.text.length > 0 && s.duration > 0));

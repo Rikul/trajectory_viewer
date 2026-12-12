@@ -110,6 +110,23 @@ describe("server", () => {
     assert.deepEqual(await (await upload("notes.txt", "{}")).json(), { name: "notes.txt.json" });
   });
 
+  it("stores and lists JSON Lines files", async () => {
+    const body = '{"type":"user"}\n{"type":"assistant"}\n';
+    assert.deepEqual(await (await upload("session.jsonl", body)).json(), { name: "session.jsonl" });
+    assert.deepEqual(await (await upload("events.ndjson", body)).json(), { name: "events.ndjson" });
+    assert.ok(files().includes("session.jsonl") && files().includes("events.ndjson"));
+    const list: { name: string }[] = await (await fetch(`${base}/api/trajectories`)).json();
+    assert.ok(list.some((f) => f.name === "session.jsonl"));
+    assert.equal(await (await fetch(`${base}/api/trajectories/session.jsonl`)).text(), body);
+  });
+
+  it("rejects a JSON Lines file with a bad line, naming it", async () => {
+    const res = await upload("broken.jsonl", '{"a":1}\n{oops\n{"b":2}\n');
+    assert.equal(res.status, 400);
+    assert.match((await res.json()).error, /line 2/);
+    assert.ok(!files().includes("broken.jsonl"));
+  });
+
   it("rejects invalid JSON", async () => {
     const res = await upload("bad.json", "{nope");
     assert.equal(res.status, 400);

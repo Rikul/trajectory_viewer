@@ -24,7 +24,7 @@ export interface Step {
   metrics?: { prompt_tokens?: number; completion_tokens?: number; cached_tokens?: number; cost_usd?: number };
   error?: unknown;
   extra?: Record<string, unknown>;
-  /** Viewer-only: badge labels set by a format converter, overriding the ATIF heuristics. */
+  /** Viewer-only: badge labels set by a format converter. When present (even empty) the ATIF heuristics are off. */
   flags?: { error?: string; warning?: string; complete?: string };
   /** Viewer-only: extra "key value" bits shown in the step's footer line. */
   details?: string[];

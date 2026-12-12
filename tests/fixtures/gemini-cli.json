@@ -1,0 +1,101 @@
+{
+ "sessionId": "gem-1",
+ "projectHash": "deadbeef",
+ "startTime": "2026-01-04T08:00:00.000Z",
+ "lastUpdated": "2026-01-04T08:01:00.000Z",
+ "messages": [
+  {
+   "id": "m1",
+   "timestamp": "2026-01-04T08:00:01.000Z",
+   "type": "user",
+   "content": "What does main.py do?"
+  },
+  {
+   "id": "m2",
+   "timestamp": "2026-01-04T08:00:05.000Z",
+   "type": "gemini",
+   "content": "",
+   "model": "gemini-2.5-pro",
+   "thoughts": [
+    {
+     "subject": "Reading the file",
+     "description": "I'll read main.py.",
+     "timestamp": "2026-01-04T08:00:03.000Z"
+    }
+   ],
+   "tokens": {
+    "input": 5000,
+    "output": 40,
+    "cached": 4000,
+    "thoughts": 100,
+    "tool": 0,
+    "total": 5140
+   },
+   "toolCalls": [
+    {
+     "id": "read_file-1",
+     "name": "read_file",
+     "args": {
+      "absolute_path": "/work/main.py"
+     },
+     "status": "success",
+     "timestamp": "2026-01-04T08:00:04.000Z",
+     "result": [
+      {
+       "functionResponse": {
+        "id": "read_file-1",
+        "name": "read_file",
+        "response": {
+         "output": "print('hi')\n"
+        }
+       }
+      }
+     ],
+     "resultDisplay": ""
+    },
+    {
+     "id": "run-2",
+     "name": "run_shell_command",
+     "args": {
+      "command": "python nope.py"
+     },
+     "status": "error",
+     "timestamp": "2026-01-04T08:00:04.500Z",
+     "result": [
+      {
+       "functionResponse": {
+        "id": "run-2",
+        "name": "run_shell_command",
+        "response": {
+         "error": "No such file"
+        }
+       }
+      }
+     ],
+     "resultDisplay": "No such file"
+    }
+   ]
+  },
+  {
+   "id": "m3",
+   "timestamp": "2026-01-04T08:00:06.000Z",
+   "type": "info",
+   "content": "Switched model"
+  },
+  {
+   "id": "m4",
+   "timestamp": "2026-01-04T08:00:09.000Z",
+   "type": "gemini",
+   "content": "It prints `hi`.",
+   "model": "gemini-2.5-pro",
+   "tokens": {
+    "input": 5200,
+    "output": 10,
+    "cached": 5000,
+    "thoughts": 0,
+    "tool": 0,
+    "total": 5210
+   }
+  }
+ ]
+}

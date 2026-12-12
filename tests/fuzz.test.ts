@@ -11,9 +11,17 @@ const KEYS = [
   "model", "model_stats", "exit_status", "submission", "thought", "action", "observation", "execution_time", "state",
   "is_demo", "agent", "problem_statement", "system", "system_prompt", "usage_total", "no_choices", "returncode",
   "exception_info", "interrupt_type", "duration_s", "best_attempt_idx", "config", "model_name", "tool_call_id",
+  // Claude Code / Codex / Gemini CLI
+  "message", "uuid", "parentUuid", "logicalParentUuid", "isSidechain", "isMeta", "isCompactSummary", "parent_tool_use_id",
+  "subtype", "level", "payload", "call_id", "output", "summary", "action", "session_id", "total_cost_usd", "info",
+  "last_token_usage", "total_token_usage", "toolCalls", "thoughts", "tokens", "result", "args", "status", "projectHash",
 ];
 const ROLES = ["user", "assistant", "tool", "system", "exit"];
-const TYPES = ["text", "thinking", "tool_use", "tool_result", "redacted_thinking"];
+const TYPES = [
+  "text", "thinking", "tool_use", "tool_result", "redacted_thinking", "user", "assistant", "system", "result", "gemini",
+  "session_meta", "response_item", "event_msg", "turn_context", "message", "reasoning", "function_call",
+  "function_call_output", "custom_tool_call", "local_shell_call", "token_count", "output_text",
+];
 
 /** Small deterministic PRNG (mulberry32) so failures are reproducible from the seed. */
 function rng(seed: number) {
@@ -50,6 +58,27 @@ it("never throws on malformed input (seeded fuzz of every converter)", () => {
       if (root === "messages" && r() < 0.4) input.trajectory_format = "mini-swe-agent-1.1";
     }
     assert.doesNotThrow(() => normalize(input), `seed ${seed}: ${JSON.stringify(input)}`);
+  }
+});
+
+it("never throws on malformed record lists (seeded fuzz of the JSON Lines converters)", () => {
+  const ids = ["a", "b", "c", null];
+  for (let seed = 1; seed <= 20000; seed++) {
+    const r = rng(seed);
+    const pick = <T>(xs: T[]) => xs[Math.floor(r() * xs.length)];
+    const records = Array.from({ length: 1 + Math.floor(r() * 6) }, () => {
+      const rec = gen(r, 4);
+      // Wire some records into a (possibly cyclic or dangling) uuid tree.
+      if (rec && typeof rec === "object" && !Array.isArray(rec) && r() < 0.5) {
+        const o = rec as Record<string, unknown>;
+        o.uuid = pick(ids);
+        o.parentUuid = pick(ids);
+        if (r() < 0.5) o.message = gen(r, 3);
+        if (r() < 0.3) o.payload = gen(r, 3);
+      }
+      return rec;
+    });
+    assert.doesNotThrow(() => normalize(records), `seed ${seed}: ${JSON.stringify(records)}`);
   }
 });
 

@@ -10,9 +10,13 @@ A minimal viewer for agent trajectories. Supported formats (detected automatical
 | **SWE-agent** `.traj` | `trajectory[]` or `attempts[]` | thought / action / observation per step; model and instance from `replay_config`; retry-loop files show the chosen (or last) attempt |
 | **mini-swe-agent** (v1 text mode, v2 tool calls) | `messages[]` + `trajectory_format: "mini-swe-agent-*"` | format errors and command exceptions/timeouts flagged; exit status on the last step |
 | **Anthropic Messages** | `messages[]` with `tool_use` / `tool_result` / `thinking` blocks | top-level `system`; per-message `usage` |
-| **Chat logs** (OpenAI format) | `messages[]` (+ optional `llm_calls[]`) | each assistant message is a step, paired in order with `llm_calls` for tokens / cost; tool results become its observation |
+| **Chat logs** (OpenAI format) | `messages[]` (+ optional `llm_calls[]`), or a bare JSON array / JSONL of messages | each assistant message is a step, paired in order with `llm_calls` for tokens / cost; tool results become its observation |
+| **Claude Code sessions** (`~/.claude/projects/<project>/<session>.jsonl`) | JSONL records with `type: "user" \| "assistant"` + `message` | streamed replies merged into one step; follows the `parentUuid` thread (so rewound branches drop out, compactions are crossed, parallel tool results kept); subagent / sidechain lines hidden; interrupts, API errors and tool errors flagged; title from `ai-title` / `summary` |
+| **Claude Code stream-json** (`claude -p --output-format stream-json`, Agent SDK) | same records + `system`/`init` and `result` lines | cost, turns, duration and outcome from the `result` line |
+| **Codex CLI rollouts** (`~/.codex/sessions/**/rollout-*.jsonl`) and OpenAI Responses API items | JSONL `session_meta` / `response_item` / `event_msg` wrappers, or unwrapped `message` / `function_call` / `reasoning` items | per-call and total tokens from `token_count` events; outputs paired by `call_id`; non-zero exit codes flagged |
+| **Gemini CLI chats** (`~/.gemini/tmp/<project>/chats/session-*.json`) | `messages[]` with `type: "gemini"` | thoughts as reasoning, tool calls with their results; info / warning / error messages shown as notices |
 
-- Upload `.json` / `.traj` files from the collapsible sidebar (click or drag-and-drop). They're stored on the server in `trajectories/`;
+- Upload `.json` / `.jsonl` / `.ndjson` / `.traj` files from the collapsible sidebar (click or drag-and-drop). They're stored on the server in `trajectories/`;
   uncheck **Save trajectory** to keep an upload only in a temp directory that is deleted when the server stops
   (marked *temp* in the list).
 - Click a trajectory to view it: header with model / harness / token totals, plus one collapsible row per step.
@@ -55,7 +59,8 @@ npm test   # build + typecheck + node:test; needs Node >= 22.18, which runs the 
   calls / observations, metrics and error / warning / completion flags.
 - `tests/replay-timeline.test.ts` — replay timing: segment order, durations, real-time gaps, seeking helpers, and a
   timeline for every fixture.
-- `tests/fuzz.test.ts` — seeded fuzz (20k random inputs) plus known-awkward shapes: `normalize()` must never throw.
+- `tests/fuzz.test.ts` — seeded fuzz (20k random objects and 20k random record lists) plus known-awkward shapes:
+  `normalize()` must never throw.
 - `tests/server.test.ts` — starts the server on a random port with a temp directory: upload / list / read / delete,
   duplicate and concurrent same-name uploads, 413 for oversized bodies, path traversal, loopback binding, and a
   clear exit message when it can't listen.
@@ -67,11 +72,13 @@ push to `main`.
 
 - `src/server.ts` — Node `http` server (no framework): static files + JSON API
   - `GET /api/trajectories` — list
-  - `POST /api/trajectories?name=<file>.json` — upload (raw JSON body; name collisions get a `-N` suffix)
+  - `POST /api/trajectories?name=<file>.json` — upload (raw JSON or JSON Lines body; name collisions get a `-N` suffix)
   - `GET|DELETE /api/trajectories/<file>.json`
 - `src/client/app.ts` — client-side TypeScript, compiled to plain browser JS
 - `src/client/replay-timeline.ts` — turns a trajectory into a timed script (pure, unit-tested);
   `src/client/replay.ts` — the replay window (`<dialog>` + `requestAnimationFrame` player)
+- `src/client/parse.ts` — reads a file's text as JSON or JSON Lines (a truncated last line, as in a session still
+  being written, is dropped); shared by the client and the server's upload check
 - `src/client/formats.ts` — converts supported formats into the viewer's ATIF-shaped model (`src/client/types.ts`)
 - `public/` — `index.html`, `styles.css`
 
