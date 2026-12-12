@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { epochToIso, normalize } from "../src/client/formats.ts";
-import { parseTrajectoryText } from "../src/client/parse.ts";
+import { parseTrajectoryFile, parseTrajectoryText } from "../src/client/parse.ts";
 import type { Step, Trajectory } from "../src/client/types.ts";
 
 const load = (name: string): unknown => parseTrajectoryText(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8"), name);
@@ -294,9 +294,16 @@ describe("parseTrajectoryText", () => {
     assert.deepEqual(parseTrajectoryText('{"a":1}\r\n{"b":2}', "x.json"), [{ a: 1 }, { b: 2 }]);
   });
 
-  it("drops a truncated last line (a log still being written) but rejects other bad lines", () => {
-    assert.deepEqual(parseTrajectoryText('{"a":1}\n{"b":', "x.jsonl"), [{ a: 1 }]);
-    assert.throws(() => parseTrajectoryText('{"a":1}\n{oops\n{"b":2}', "x.jsonl"), /line 2 is not valid JSON/);
+  it("skips damaged lines (truncated records, NUL runs left by a crash) and reports them", () => {
+    assert.deepEqual(parseTrajectoryFile('{"a":1}\n{"b":', "x.jsonl"), { data: [{ a: 1 }], skipped: [2] });
+    assert.deepEqual(parseTrajectoryFile('{"a":1}\n{oops\n{"b":2}', "x.jsonl"), { data: [{ a: 1 }, { b: 2 }], skipped: [2] });
+    // A line of NUL bytes, and NULs in front of the record written after them, as in a real Claude Code log.
+    assert.deepEqual(parseTrajectoryFile('{"a":1}\n\0\0\0\0\n\0\0{"b":2}\n', "x.jsonl"), { data: [{ a: 1 }, { b: 2 }], skipped: [] });
+  });
+
+  it("rejects files where damaged lines are not the exception", () => {
+    assert.throws(() => parseTrajectoryText('{"a":1}\n{oops\n{"b":', "x.jsonl"), /line 2 is not valid JSON/);
+    assert.throws(() => parseTrajectoryText("hello\nworld\n{}", "x.jsonl"), /line 1 is not valid JSON/);
     assert.throws(() => parseTrajectoryText("{oops", "x.jsonl"), /line 1/);
     assert.throws(() => parseTrajectoryText("\n\n", "x.jsonl"), /no JSON records/);
     assert.throws(() => parseTrajectoryText("{nope"), SyntaxError);

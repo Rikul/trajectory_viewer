@@ -77,8 +77,8 @@ push to `main`.
 - `src/client/app.ts` — client-side TypeScript, compiled to plain browser JS
 - `src/client/replay-timeline.ts` — turns a trajectory into a timed script (pure, unit-tested);
   `src/client/replay.ts` — the replay window (`<dialog>` + `requestAnimationFrame` player)
-- `src/client/parse.ts` — reads a file's text as JSON or JSON Lines (a truncated last line, as in a session still
-  being written, is dropped); shared by the client and the server's upload check
+- `src/client/parse.ts` — reads a file's text as JSON or JSON Lines (damaged lines, such as a cut-off record or the NUL bytes
+  a crash can leave, are skipped and listed in the header); shared by the client and the server's upload check
 - `src/client/formats.ts` — converts supported formats into the viewer's ATIF-shaped model (`src/client/types.ts`)
 - `public/` — `index.html`, `styles.css`
 
