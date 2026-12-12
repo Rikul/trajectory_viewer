@@ -120,8 +120,13 @@ describe("server", () => {
     assert.equal(await (await fetch(`${base}/api/trajectories/session.jsonl`)).text(), body);
   });
 
-  it("rejects a JSON Lines file with a bad line, naming it", async () => {
-    const res = await upload("broken.jsonl", '{"a":1}\n{oops\n{"b":2}\n');
+  it("accepts a JSON Lines file with an occasional damaged line", async () => {
+    const res = await upload("damaged.jsonl", '{"a":1}\n\0\0\0\n{oops\n{"b":2}\n');
+    assert.equal(res.status, 201);
+  });
+
+  it("rejects a JSON Lines file that is mostly not JSON, naming the first bad line", async () => {
+    const res = await upload("broken.jsonl", '{"a":1}\n{oops\nnope\n');
     assert.equal(res.status, 400);
     assert.match((await res.json()).error, /line 2/);
     assert.ok(!files().includes("broken.jsonl"));

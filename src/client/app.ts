@@ -1,5 +1,5 @@
 import { normalize } from "./formats.ts";
-import { parseTrajectoryText } from "./parse.ts";
+import { parseTrajectoryFile } from "./parse.ts";
 import { openReplay } from "./replay.ts";
 import { callText, observationText, toText } from "./text.ts";
 import type { Step, ToolCall, Trajectory } from "./types.ts";
@@ -270,8 +270,9 @@ async function loadFromHash(seq: number): Promise<void> {
   if (seq !== loadSeq) return;
   if (!res.ok) return showError(`Could not load ${name}.`);
   let raw: unknown;
+  let skipped: number[];
   try {
-    raw = parseTrajectoryText(await res.text(), name);
+    ({ data: raw, skipped } = parseTrajectoryFile(await res.text(), name));
   } catch (e) {
     if (seq === loadSeq) showError(`${name} is not valid JSON or JSON Lines${e instanceof SyntaxError && /^line \d+/.test(e.message) ? ` (${e.message})` : ""}.`);
     return;
@@ -285,6 +286,10 @@ async function loadFromHash(seq: number): Promise<void> {
     return showError(`${name} could not be read: ${e instanceof Error ? e.message : String(e)}`);
   }
   if (!traj) return showError(`${name} isn't a recognised trajectory format (see the README for the supported ones).`);
+  if (skipped.length) {
+    const list = skipped.slice(0, 5).join(", ") + (skipped.length > 5 ? ` and ${skipped.length - 5} more` : "");
+    traj.meta = [...(traj.meta ?? []), ["Skipped lines", `${list} (damaged or incomplete)`]];
+  }
   state.traj = traj;
   state.loaded = name;
   state.steps = analyze(traj);
