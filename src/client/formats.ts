@@ -515,7 +515,12 @@ function fromClaudeCode(records: Obj[]): Trajectory {
   const steps = finishSteps(walked);
   for (const s of steps)
     if (s.source === "user" && /^\s*\[Request interrupted by user/.test(textOf(s.message))) flag(s, "warning", "interrupted");
-  markEnding(steps, result ? (result.is_error && !/^error/.test(String(result.subtype)) ? "error" : String(result.subtype ?? "result")) : undefined);
+  const status = result ? String(result.subtype ?? "result") : undefined;
+  if (result?.is_error) {
+    // An explicit failure is an error, not just an unfinished run (flagExit would show it as a warning).
+    const last = steps.filter((s) => s.source === "agent").pop();
+    if (last) flag(last, "error", `exit: ${status === "success" ? "error" : status}`);
+  } else markEnding(steps, status);
 
   const lastOf = (type: string, key: string): string | undefined => {
     const r = [...records].reverse().find((x) => x.type === type && typeof x[key] === "string" && x[key]);

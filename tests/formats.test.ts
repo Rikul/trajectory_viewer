@@ -380,6 +380,24 @@ describe("Claude Code stream-json", () => {
   });
 });
 
+describe("Claude Code stream-json failure", () => {
+  const run = (result: Record<string, unknown>) =>
+    normalize([
+      { type: "assistant", message: { id: "m", role: "assistant", content: [{ type: "text", text: "trying" }] } },
+      { type: "result", ...result },
+    ])?.steps?.[0].flags;
+
+  it("shows an is_error result as an error, whatever its subtype", () => {
+    assert.deepEqual(run({ subtype: "error_during_execution", is_error: true }), { error: "exit: error_during_execution" });
+    assert.deepEqual(run({ subtype: "success", is_error: true }), { error: "exit: error" });
+  });
+
+  it("keeps non-error endings as before", () => {
+    assert.deepEqual(run({ subtype: "success", is_error: false }), { complete: "success" });
+    assert.deepEqual(run({ subtype: "error_max_turns", is_error: false }), { warning: "exit: error_max_turns" });
+  });
+});
+
 describe("Codex CLI rollout", () => {
   const t = convert("codex-rollout.jsonl");
 
